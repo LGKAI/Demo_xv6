@@ -4,6 +4,7 @@
 #include "riscv.h"
 #include "spinlock.h"
 #include "proc.h"
+#include "sysinfo.h"
 #include "defs.h"
 
 struct cpu cpus[NCPU];
@@ -146,6 +147,7 @@ found:
   p->context.ra = (uint64)forkret;
   p->context.sp = p->kstack + PGSIZE;
   p->trace_mask = 0;
+  p->sched_count = 0;
 
   return p;
 }
@@ -169,6 +171,7 @@ freeproc(struct proc *p)
   p->chan = 0;
   p->killed = 0;
   p->xstate = 0;
+  p->sched_count = 0;
   p->state = UNUSED;
 }
 
@@ -464,6 +467,7 @@ scheduler(void)
         // to release its lock and then reacquire it
         // before jumping back to us.
         p->state = RUNNING;
+        p->sched_count++;
         c->proc = p;
         swtch(&c->context, &p->context);
 
@@ -694,4 +698,67 @@ procdump(void)
     printf("%d %s %s", p->pid, state, p->name);
     printf("\n");
   }
+}
+
+static struct sysinfo kinfo;
+
+int
+collect_sysinfo(uint64 uaddr)
+{
+  memset(&kinfo, 0, sizeof(kinfo));
+
+  get_fileinfo(&kinfo);
+
+  int pcount = 0;
+  for(int i = 0; i < NPROC; i++) {
+    struct proc *p = &proc[i];
+    acquire(&p->lock);
+    if(p->state != UNUSED) {
+      struct procinfo *pi = &kinfo.procs[pcount];
+      pi->pid = p->pid;
+      pi->state = p->state;
+      if(p->parent) {
+        pi->ppid = p->parent->pid;
+      } else {
+        pi->ppid = 0;
+      }
+      pi->sched_count = p->sched_count;
+
+      int open_fcount = 0;
+      for(int fd = 0; fd < NOFILE; fd++) {
+        if(p->ofile[fd] != 0) {
+          int fidx = fileindex(p->ofile[fd]);
+          pi->fds[open_fcount] = fd;
+          pi->ftable_idx[open_fcount] = fidx;
+          open_fcount++;
+
+          for(int k = 0; k < kinfo.nopenfiles; k++) {
+            if(kinfo.files[k].ftable_idx == fidx) {
+              int already = 0;
+              for(int m = 0; m < kinfo.files[k].npids; m++) {
+                if(kinfo.files[k].pids[m] == p->pid) {
+                  already = 1;
+                  break;
+                }
+              }
+              if(!already && kinfo.files[k].npids < NPROC) {
+                kinfo.files[k].pids[kinfo.files[k].npids++] = p->pid;
+              }
+              break;
+            }
+          }
+        }
+      }
+      pi->nfiles = open_fcount;
+      pcount++;
+    }
+    release(&p->lock);
+  }
+  kinfo.nprocs = pcount;
+
+  struct proc *curproc = myproc();
+  if(copyout(curproc->pagetable, uaddr, (char *)&kinfo, sizeof(kinfo)) < 0)
+    return -1;
+
+  return 0;
 }

@@ -12,6 +12,7 @@
 #include "file.h"
 #include "stat.h"
 #include "proc.h"
+#include "sysinfo.h"
 
 struct devsw devsw[NDEV];
 struct {
@@ -180,3 +181,32 @@ filewrite(struct file *f, uint64 addr, int n)
   return ret;
 }
 
+
+int
+fileindex(struct file *f)
+{
+  if(f < ftable.file || f >= ftable.file + NFILE)
+    return -1;
+  return f - ftable.file;
+}
+
+void
+get_fileinfo(struct sysinfo *info)
+{
+  acquire(&ftable.lock);
+  int count = 0;
+  for(int i = 0; i < NFILE; i++) {
+    struct file *f = &ftable.file[i];
+    if(f->ref > 0) {
+      info->files[count].ftable_idx = i;
+      info->files[count].type = f->type;
+      info->files[count].readable = f->readable;
+      info->files[count].writable = f->writable;
+      info->files[count].ref = f->ref;
+      info->files[count].npids = 0;
+      count++;
+    }
+  }
+  info->nopenfiles = count;
+  release(&ftable.lock);
+}
