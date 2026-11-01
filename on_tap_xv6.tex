@@ -9,6 +9,9 @@
 \usepackage{titlesec}
 \usepackage{booktabs}
 \usepackage{array}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, calc}
 \newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
 \newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
 \renewcommand{\arraystretch}{1.2}
@@ -37,41 +40,45 @@
     basicstyle=\small\ttfamily,
     breaklines=true,
     frame=single,
-    rulecolor=\color{gray!40},
+    rulecolor=\color{gray!35},
     numbers=none,
     xleftmargin=0.8em,
     framexleftmargin=0.6em,
-    showstringspaces=false
+    showstringspaces=false,
+    keepspaces=true
 }
 
 \lstdefinestyle{customc}{
     backgroundcolor=\color{gray!8},
     basicstyle=\small\ttfamily,
     breaklines=true,
+    frame=single,
+    rulecolor=\color{gray!35},
+    numbers=none,
     keywordstyle=\color{blue!80!black}\bfseries,
     commentstyle=\color{green!50!black}\itshape,
-    frame=leftline,
-    xleftmargin=1.2em,
-    rulecolor=\color{blue!80!black},
-    showstringspaces=false
+    xleftmargin=0.8em,
+    framexleftmargin=0.6em,
+    showstringspaces=false,
+    keepspaces=true
 }
 
 \begin{document}
 
 \begin{center}
-    {\Large \textbf{TÀI LIỆU ÔN TẬP XV6 -- CHUẨN BỊ CHO VẤN ĐÁP}}\\[0.4em]
+    {\Large \textbf{Ôn tập xv6 - Chuẩn bị cho vấn đáp}}\\[0.4em]
     {\large \textbf{Môn học:} Hệ điều hành}\\[0.6em]
     \textbf{Nhóm sinh viên thực hiện:}\\[0.4em]
-    \begin{tabular}{lll}
+    \begin{tabular}{ll}
         1. Trần Quốc Khanh & MSSV: 24122001 \\
         2. Lê Gia Khánh & MSSV: 24122005 \\
         3. Phạm Chấn Khoa & MSSV: 24122038 \\
     \end{tabular}
 \end{center}
 
-\section{Kiến thức căn bản phải nắm}
+\section{1. Kiến thức căn bản phải nắm}
 
-\subsection{Các khái niệm căn bản}
+\subsection{1.1. Các khái niệm căn bản}
 
 \begin{enumerate}
     \item \textbf{Kiến trúc RISC-V và Các cấp đặc quyền (Privilege Levels):}
@@ -122,7 +129,7 @@
     \end{itemize}
 \end{enumerate}
 
-\subsection{Các câu hỏi thường gặp}
+\subsection{1.2. Các câu hỏi thường gặp}
 
 \noindent\textbf{Câu 1: Phân biệt rõ sự khác nhau giữa \texttt{trapframe} và \texttt{context}?}
 \begin{itemize}
@@ -148,9 +155,9 @@
     \item Nếu khai báo biến cục bộ lớn (ví dụ mảng vài chục KB) trong hàm nhân, con trỏ ngăn xếp \texttt{sp} sẽ vượt quá 4 KB chạm vào Guard Page, gây ra Kernel Panic ngay lập tức. Vì vậy, các cấu trúc dữ liệu lớn bắt buộc phải khai báo tĩnh (\texttt{static}) ở vùng BSS hoặc cấp phát động.
 \end{itemize}
 
-\section{Project 0 - System call}
+\section{2. Project 0 - System call}
 
-\subsection{Cấu trúc mã nguồn}
+\subsection{2.1. Cấu trúc mã nguồn}
 
 Mục tiêu của Project 0 là bổ sung system call \texttt{trace(int mask)} cho phép theo dõi và in log các system call được thực thi bởi tiến trình hiện tại và các tiến trình con của nó.
 
@@ -183,28 +190,123 @@ Mục tiêu của Project 0 là bổ sung system call \texttt{trace(int mask)} c
 
 \noindent\textbf{Các câu lệnh thực thi và kiểm thử Project 0:}
 \begin{lstlisting}[style=terminal]
-# Biên dịch và khởi chạy xv6
+# Bien dich va khoi chay xv6:
 make qemu
 
-# Chạy thử nghiệm lệnh trace bên trong xv6:
-$ trace 32 grep hello README      # 32 = 1 << 5 (SYS_read), in log các lệnh read
-$ trace 2147483647 grep hello README # Bật toàn bộ các bit để trace mọi syscall
+# Chay thu nghiem lenh trace ben trong xv6:
+$ trace 32 grep hello README         # 32 = 1 << 5 (SYS_read), trace cac lenh read
+$ trace 2147483647 grep hello README # Bat toan bo cac bit de trace moi syscall
 
-# Thoát QEMU: Nhấn tổ hợp Ctrl-A rồi nhấn x
+# Thoat QEMU: Nhan to hop phim Ctrl-A roi nhan x
 
-# Chạy bộ chấm điểm tự động ngoài Terminal Linux:
+# Chay bo cham diem tu dong ngoai Terminal Linux:
 python3 grade-lab-syscall trace
 \end{lstlisting}
 
-\subsection{Nguyên lý hoạt động}
+\subsection{2.2. Nguyên lý hoạt động}
+
+\noindent\textbf{Sơ đồ 1: Luồng thực thi, kiểm tra Bitmask và Kế thừa qua \texttt{exec()} \& \texttt{fork()}}
+\begin{center}
+\begin{tikzpicture}[
+    >=Stealth,
+    font=\footnotesize,
+    node distance=0.55cm and 1.2cm,
+    ubox/.style={rectangle, draw=blue!80!black, fill=blue!5, rounded corners=3pt, thick, text width=5.6cm, inner sep=6pt},
+    kbox/.style={rectangle, draw=orange!80!black, fill=orange!8, rounded corners=3pt, thick, text width=6.6cm, inner sep=6pt},
+    lbox/.style={rectangle, draw=green!60!black, fill=green!10, rounded corners=3pt, thick, text width=6.6cm, inner sep=6pt},
+    title/.style={font=\scriptsize\bfseries\color{primarycolor}, align=center}
+]
+
+% Step 1: trace.c -> sys_trace
+\node[ubox] (u1) {
+    \textbf{1. Tiện ích \texttt{trace.c}}\\
+    \texttt{\$ trace 32 grep ...}\\
+    Gọi system call: \texttt{trace(32)}
+};
+\node[kbox, right=1.2cm of u1] (k1) {
+    \textbf{2. Hàm \texttt{sys\_trace()} (\texttt{sysproc.c})}\\
+    Đọc tham số: \texttt{argint(0, \&p->trace\_mask)}\\
+    Gán vào PCB: \texttt{p->trace\_mask = 32}
+};
+
+% Column Headers directly above top nodes
+\node[title, above=0.3cm of u1] (th1) {KHÔNG GIAN NGƯỜI DÙNG (USER SPACE)};
+\node[title, above=0.3cm of k1] (th2) {KHÔNG GIAN NHÂN (KERNEL SPACE)};
+
+% Step 2: exec (k2 is placed strictly below k1; u2 is aligned horizontally with k2)
+\node[kbox, below=0.65cm of k1] (k2) {
+    \textbf{4. Hàm \texttt{exec()} (\texttt{exec.c})}\\
+    Cấp bảng trang User mới, \textbf{giữ nguyên PCB}\\
+    $\rightarrow$ Giá trị \texttt{p->trace\_mask = 32} \textbf{được bảo toàn!}
+};
+\node[ubox] at (u1 |- k2) (u2) {
+    \textbf{3. Gọi \texttt{exec("grep", ...)}}\\
+    Nạp mã chương trình mới từ đĩa
+};
+
+% Step 3: grep runs -> syscall read (k3 is placed strictly below k2; u3 is aligned with k3)
+\node[kbox, below=0.65cm of k2] (k3) {
+    \textbf{6. Hàm \texttt{syscall()} (\texttt{syscall.c})}\\
+    $\bullet$ Thực thi hàm: \texttt{p->trapframe->a0 = sys\_read()}\\
+    $\bullet$ Kiểm tra bit: \texttt{if (p->trace\_mask \& (1 << 5))}\\
+    $\bullet$ Bit 5 bật ($32 = 1 \ll 5$) $\rightarrow$ \textbf{Khớp bit (ĐÚNG)!}
+};
+\node[ubox] at (u1 |- k3) (u3) {
+    \textbf{5. Chương trình \texttt{grep} thực thi}\\
+    Gọi các syscall như \texttt{read()}, \texttt{write()}...\\
+    (Ví dụ gọi \texttt{read()} $\rightarrow$ kích hoạt \texttt{ecall})
+};
+
+% Step 4: output trace log (relative positioning below k3)
+\node[lbox, below=0.5cm of k3] (k4) {
+    \textbf{7. In vết Trace ra Console:}\\
+    \texttt{printf("\%d: syscall \%s -> \%ld\textbackslash n", ...);}\\
+    $\rightarrow$ Kết quả: \texttt{"<pid>: syscall read -> <ret>"}
+};
+
+% Step 5: fork inheritance (relative positioning below k4)
+\node[kbox, draw=purple!80!black, fill=purple!6, below=0.5cm of k4] (k5) {
+    \textbf{8. Kế thừa tự động qua \texttt{fork()} (\texttt{proc.c})}\\
+    Khi tiến trình gọi \texttt{fork()} tạo con:\\
+    Kernel sao chép: \texttt{np->trace\_mask = p->trace\_mask;}\\
+    $\rightarrow$ Toàn bộ tiến trình con cháu tự động được trace!
+};
+
+% Arrows
+\draw[->, thick, color=blue!80!black] (u1.east) -- node[above, font=\tiny\bfseries] {\texttt{ecall}} (k1.west);
+\draw[->, thick, dashed, color=gray!70!black] ([yshift=-4pt]k1.west) -- ++(-0.6,0) |- ([yshift=4pt]u2.east);
+\draw[->, thick, color=blue!80!black] (u2.east) -- node[above, font=\tiny\bfseries] {\texttt{ecall}} (k2.west);
+\draw[->, thick, dashed, color=gray!70!black] ([yshift=-4pt]k2.west) -- ++(-0.6,0) |- ([yshift=4pt]u3.east);
+\draw[->, thick, color=blue!80!black] (u3.east) -- node[above, font=\tiny\bfseries] {\texttt{ecall}} (k3.west);
+\draw[->, thick, color=green!60!black] (k3.south) -- node[right, font=\tiny\bfseries] {Khớp bit (Bit 1)} (k4.north);
+\draw[->, thick, dashed, color=purple!80!black] (k4.south) -- (k5.north);
+
+\end{tikzpicture}
+\end{center}
 
 \begin{enumerate}
     \item \textbf{Cơ chế Bitmask (Mặt nạ nhị phân):}
     Mỗi system call có một số hiệu nguyên từ 1 đến 22 (ví dụ \texttt{SYS\_fork = 1}, \texttt{SYS\_read = 5}). Người dùng truyền vào một số nguyên 32-bit \texttt{mask}. Bit thứ $k$ của mask biểu thị ta có muốn theo dõi syscall số $k$ hay không.
-    Điều kiện kiểm tra bitwise:
-    \begin{equation*}
-        \text{Trạng thái bật} = (\texttt{p->trace\_mask} \ \& \ (1 \ll \texttt{num})) \neq 0
-    \end{equation*}
+
+    \noindent\textbf{Điều kiện kiểm tra:} \texttt{(p->trace\_mask \& (1 << num)) != 0}
+
+    \begin{center}
+    \small
+    \resizebox{\linewidth}{!}{%
+    \begin{tabular}{|l|c|c|c|c|c|c|c|}
+    \hline
+    \textbf{Vị trí bit} & \textbf{Bit 31 \dots 6} & \textbf{Bit 5} & \textbf{Bit 4} & \textbf{Bit 3} & \textbf{Bit 2} & \textbf{Bit 1} & \textbf{Bit 0} \\
+    \hline
+    \textbf{Syscall tương ứng} & (Các syscall khác) & \texttt{SYS\_read} & \texttt{SYS\_write} & \texttt{SYS\_open} & \texttt{SYS\_exit} & \texttt{SYS\_fork} & (Không dùng) \\
+    \hline
+    \textbf{Giá trị mask (nhị phân)} & \texttt{0 \dots 0} & \textbf{1} & \textbf{0} & \textbf{0} & \textbf{0} & \textbf{0} & \textbf{0} \\
+    \hline
+    \textbf{Trọng số (thập phân)} & 0 & $2^5 = \mathbf{32}$ & $2^4 = 16$ & $2^3 = 8$ & $2^2 = 4$ & $2^1 = 2$ & $2^0 = 1$ \\
+    \hline
+    \end{tabular}%
+    }\\[0.3em]
+    \footnotesize Minh họa khi truyền \texttt{mask = 32}: chỉ duy nhất Bit 5 được bật $\rightarrow$ Biểu thức \texttt{(p->trace\_mask \& (1 << num))} chỉ khác 0 khi \texttt{num == SYS\_read (5)}.
+    \end{center}
 
     \item \textbf{Cơ chế kế thừa qua \texttt{fork()}:}
     Tiện ích dòng lệnh \texttt{trace mask command} hoạt động theo mô hình:
@@ -219,10 +321,10 @@ python3 grade-lab-syscall trace
 void syscall(void) {
   int num;
   struct proc *p = myproc();
-  num = p->trapframe->a7; // Lay so hieu syscall tu thanh ghi a7
+  num = p->trapframe->a7; // Lay so hieu syscall tu a7
 
   if(num > 0 && num < NELEM(syscalls) && syscalls[num]) {
-    // Goi thuc thi ham xu ly syscall tuong ung
+    // Thuc thi syscall tuong ung
     p->trapframe->a0 = syscalls[num]();
 
     // Kiem tra bitmask de in log trace
@@ -238,7 +340,7 @@ void syscall(void) {
 \end{lstlisting}
 \end{enumerate}
 
-\subsection{Các câu hỏi thường gặp}
+\subsection{2.3. Các câu hỏi thường gặp}
 
 \noindent\textbf{Câu 1: Tại sao việc in log trace lại được đặt ở CUỐI hàm \texttt{syscall()} mà không phải ở ĐẦU hàm?}
 \begin{itemize}
@@ -258,9 +360,9 @@ void syscall(void) {
     \item Nếu mask $= -1$: Trong biểu diễn bù 2, số $-1$ có toàn bộ 32 bit đều là $1$ (\texttt{0xFFFFFFFF}). Do đó mọi phép kiểm tra bit đều đúng, hệ thống sẽ trace tất cả các system call.
 \end{itemize}
 
-\section{Project 1 - File \& Process management}
+\section{3. Project 1 - File \& Process management}
 
-\subsection{Cấu trúc mã nguồn}
+\subsection{3.1. Cấu trúc mã nguồn}
 
 Mục tiêu của Project 1 là hiện thực hóa system call \texttt{sysinfo(struct sysinfo *info)} để kết xuất trạng thái toàn diện của hệ điều hành (danh sách tệp đang mở, số tiến trình, số lần lập lịch, liên kết chéo).
 
@@ -295,21 +397,103 @@ Mục tiêu của Project 1 là hiện thực hóa system call \texttt{sysinfo(s
 
 \noindent\textbf{Các câu lệnh thực thi, kiểm thử và chuẩn bị nộp bài:}
 \begin{lstlisting}[style=terminal]
-# Biên dịch và chạy bộ test sysinfotest trong xv6
+# Bien dich va chay bo test sysinfotest trong xv6:
 make qemu
-$ sysinfotest   # Chạy tự động 20/20 bài kiểm thử, kết thúc báo PASS
+$ sysinfotest   # Chay tu dong 20/20 test cases, ket thuc bao PASS
 
-# Kiểm thử hồi quy đảm bảo không làm hỏng tính năng Project 0:
-python3 grade-lab-syscall trace   # Đạt 6/6 test OK (100%)
+# Kiem tra hoi quy cho Project 0 (dat 6/6 test OK):
+python3 grade-lab-syscall trace
 
-# Xuất file diff patch nộp bài (so sánh với mốc hoàn thành Project 0):
+# Xuat file diff patch nop bai (so voi moc Project 0):
 git diff 80da1e8..b28dfd6 -- . ':!*.pdf' ':!*.tex' > 24122001_24122005_24122038.patch
 
-# Dọn sạch mã nguồn (xóa các file build .o, fs.img) trước khi nén:
+# Don sach ma nguon truoc khi nen zip:
 make clean
 \end{lstlisting}
 
-\subsection{Nguyên lý hoạt động}
+\subsection{3.2. Nguyên lý hoạt động}
+
+\noindent\textbf{Sơ đồ 2: Kiến trúc Quản lý Tệp 2 cấp, Ánh xạ Chéo hai chiều \& Khử trùng lặp PID}
+\begin{center}
+\begin{tikzpicture}[
+    >=Stealth,
+    font=\footnotesize,
+    pbox/.style={rectangle, draw=blue!80!black, fill=blue!5, rounded corners=3pt, thick, text width=4.6cm, inner sep=6pt},
+    fbox/.style={rectangle, draw=orange!80!black, fill=orange!8, rounded corners=3pt, thick, text width=4.0cm, inner sep=6pt},
+    ibox/.style={rectangle, draw=green!70!black, fill=green!8, rounded corners=3pt, thick, text width=4.8cm, inner sep=6pt},
+    title/.style={font=\scriptsize\bfseries\color{primarycolor}, align=center}
+]
+
+% Process 1 (A)
+\node[pbox] (p1) {
+    \textbf{Tiến trình A (PID 10)}\\
+    \texttt{ofile[0]} (fd 0) $\longrightarrow$ \texttt{file[2]}\\
+    \texttt{ofile[1]} (fd 1) $\longrightarrow$ \texttt{file[2]} \textit{(dup)}
+};
+
+% Process 2 (B) - child of A (spaced cleanly below p1)
+\node[pbox, below=0.7cm of p1] (p2) {
+    \textbf{Tiến trình B (PID 11) - Con}\\
+    \textit{(Tạo bởi \texttt{fork()} từ A)}\\
+    \texttt{ofile[0]} (fd 0) $\longrightarrow$ \texttt{file[2]}
+};
+
+% Process 3 (C) - independent (spaced cleanly below p2)
+\node[pbox, below=0.7cm of p2] (p3) {
+    \textbf{Tiến trình C (PID 12)}\\
+    \textit{(Độc lập, gọi \texttt{open()})}\\
+    \texttt{ofile[3]} (fd 3) $\longrightarrow$ \texttt{file[5]}
+};
+
+% Global ftable.file[2] centered vertically between p1 and p2
+\coordinate (midP) at ($(p1.east)!0.5!(p2.east)$);
+\node[fbox, right=1.2cm of midP] (f2) {
+    \textbf{\texttt{ftable.file[2]}}\\
+    $\bullet$ \textbf{\texttt{ref = 3}} (3 fd trỏ vào)\\
+    $\bullet$ \texttt{off = 120} (dùng chung)\\
+    $\bullet$ \texttt{ip} $\rightarrow$ Inode trên đĩa
+};
+
+% Global ftable.file[5] aligned horizontally with p3
+\node[fbox] at (f2 |- p3) (f5) {
+    \textbf{\texttt{ftable.file[5]}}\\
+    $\bullet$ \textbf{\texttt{ref = 1}} (cấp mới)\\
+    $\bullet$ \texttt{off = 0}\\
+    $\bullet$ \texttt{ip} $\rightarrow$ Inode khác
+};
+
+% sysinfo fileinfo[2]
+\node[ibox, right=1.1cm of f2] (s2) {
+    \textbf{\texttt{fileinfo[2]}}\\
+    $\bullet$ \texttt{ref = 3}\\
+    $\bullet$ \textbf{\texttt{pids = [10, 11]}}\\
+    $\bullet$ \textbf{\texttt{npids = 2}}\\
+    \textit{\color{red!70!black}* Khử trùng lặp PID 10!\\(dù PID 10 có 2 fd trỏ tới)}
+};
+
+% sysinfo fileinfo[5]
+\node[ibox] at (s2 |- f5) (s5) {
+    \textbf{\texttt{fileinfo[5]}}\\
+    $\bullet$ \texttt{ref = 1}\\
+    $\bullet$ \textbf{\texttt{pids = [12]}}\\
+    $\bullet$ \textbf{\texttt{npids = 1}}
+};
+
+% Column titles on a common baseline above top nodes
+\node[title, above=0.35cm of p1] (t1) {CẤP 1: CỤC BỘ TIẾN TRÌNH\\(\texttt{struct proc.ofile[]})};
+\node[title] (t2) at (t1 -| f2) {CẤP 2: BẢNG TOÀN CỤC\\(\texttt{ftable.file[]})};
+\node[title] (t3) at (t1 -| s2) {KẾT QUẢ KẾT XUẤT\\(\texttt{struct sysinfo})};
+
+% Connecting arrows
+\draw[->, thick, color=blue!70!black] (p1.east) -- (f2.west);
+\draw[->, thick, color=blue!70!black] (p2.east) -- (f2.west);
+\draw[->, thick, color=blue!70!black] (p3.east) -- (f5.west);
+
+\draw[->, thick, dashed, color=orange!80!black] (f2.east) -- node[above, font=\tiny\bfseries] {Thu thập} (s2.west);
+\draw[->, thick, dashed, color=orange!80!black] (f5.east) -- node[above, font=\tiny\bfseries] {Thu thập} (s5.west);
+
+\end{tikzpicture}
+\end{center}
 
 \begin{enumerate}
     \item \textbf{Kiến trúc quản lý tập tin 2 cấp (Two-Level File Management):}
@@ -322,6 +506,7 @@ make clean
     \item \textbf{So sánh bản chất giữa \texttt{open()}, \texttt{dup()} và \texttt{fork()}:}
 \begin{center}
 \small
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{|L{2.8cm}|L{4.2cm}|L{4.2cm}|L{4.2cm}|}
 \hline
 \textbf{Tiêu chí} & \textbf{\texttt{open()}} & \textbf{\texttt{dup()}} & \textbf{\texttt{fork()}} \\
@@ -336,7 +521,8 @@ make clean
 \hline
 \textbf{Tập PID tham chiếu} & Duy nhất 1 PID gọi open & Duy nhất 1 PID (\texttt{ref} tăng nhưng \texttt{npids=1}) & 2 PID phân biệt (cả cha và con) \\
 \hline
-\end{tabular}
+\end{tabular}%
+}
 \end{center}
 
     \item \textbf{Mối liên kết chéo hai chiều (Cross-referencing) \& Khử trùng lặp PID:}
@@ -347,7 +533,7 @@ make clean
     \end{itemize}
 \end{enumerate}
 
-\subsection{Các câu hỏi thường gặp}
+\subsection{3.3. Các câu hỏi thường gặp}
 
 \noindent\textbf{Câu 1: Tại sao KHÔNG ĐƯỢC khai báo \texttt{struct sysinfo info;} làm biến cục bộ trong hàm kernel?}
 \begin{itemize}
@@ -366,12 +552,12 @@ make clean
 \noindent\textbf{Câu 3: Biến đếm \texttt{sched\_count} được đặt ở đâu và tăng khi nào? Vì sao không tăng ở \texttt{yield()}?}
 \begin{itemize}
     \item \texttt{sched\_count} được lưu trong \texttt{struct proc} và được tăng tại vòng lặp của hàm \texttt{scheduler()} trong \texttt{kernel/proc.c}:
-    \begin{lstlisting}[style=customc]
-    p->state = RUNNING;
-    p->sched_count++; // Tang so lan duoc CPU chon thuc thi
-    c->proc = p;
-    swtch(&c->context, &p->context);
-    \end{lstlisting}
+\begin{lstlisting}[style=customc]
+p->state = RUNNING;
+p->sched_count++; // Tang bien dem sched_count
+c->proc = p;
+swtch(&c->context, &p->context);
+\end{lstlisting}
     \item Không tăng ở \texttt{yield()} vì \texttt{yield()} chỉ là hàm nhường CPU khi hết time-slice. Một tiến trình có thể bị đánh thức từ trạng thái \texttt{SLEEPING} sang \texttt{RUNNABLE} rồi được chọn chạy mà không qua \texttt{yield()}. Tăng tại \texttt{scheduler()} là chuẩn xác nhất vì đây là nơi duy nhất CPU trao quyền thực thi cho tiến trình.
 \end{itemize}
 
