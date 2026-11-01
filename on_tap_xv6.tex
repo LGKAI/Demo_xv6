@@ -1,0 +1,392 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{vietnam}
+\usepackage[margin=2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{titlesec}
+\usepackage{booktabs}
+\usepackage{array}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+\renewcommand{\arraystretch}{1.2}
+\usepackage[htt]{hyphenat}
+\emergencystretch=1.5em
+\usepackage{setspace}
+\setstretch{1.2}
+\setlength{\parskip}{0.45em}
+\definecolor{primarycolor}{RGB}{0, 80, 180}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    urlcolor=blue!70!black
+}
+
+\titleformat{\section}{\large\bfseries\color{primarycolor}}{}{0em}{}[\vspace{0.15em}{\color{primarycolor}\titlerule}]
+\titleformat{\subsection}{\normalsize\bfseries\color{primarycolor}}{}{0em}{}
+\titlespacing*{\section}{0pt}{1.1em}{0.5em}
+\titlespacing*{\subsection}{0pt}{0.7em}{0.25em}
+
+\setlist[itemize]{noitemsep, topsep=0.25em, leftmargin=1.5em}
+\setlist[enumerate]{noitemsep, topsep=0.25em, leftmargin=1.5em}
+
+\lstdefinestyle{terminal}{
+    backgroundcolor=\color{gray!10},
+    basicstyle=\small\ttfamily,
+    breaklines=true,
+    frame=single,
+    rulecolor=\color{gray!40},
+    numbers=none,
+    xleftmargin=0.8em,
+    framexleftmargin=0.6em,
+    showstringspaces=false
+}
+
+\lstdefinestyle{customc}{
+    backgroundcolor=\color{gray!8},
+    basicstyle=\small\ttfamily,
+    breaklines=true,
+    keywordstyle=\color{blue!80!black}\bfseries,
+    commentstyle=\color{green!50!black}\itshape,
+    frame=leftline,
+    xleftmargin=1.2em,
+    rulecolor=\color{blue!80!black},
+    showstringspaces=false
+}
+
+\begin{document}
+
+\begin{center}
+    {\Large \textbf{TÀI LIỆU ÔN TẬP XV6 -- CHUẨN BỊ CHO VẤN ĐÁP}}\\[0.4em]
+    {\large \textbf{Môn học:} Hệ điều hành}\\[0.6em]
+    \textbf{Nhóm sinh viên thực hiện:}\\[0.4em]
+    \begin{tabular}{lll}
+        1. Trần Quốc Khanh & MSSV: 24122001 \\
+        2. Lê Gia Khánh & MSSV: 24122005 \\
+        3. Phạm Chấn Khoa & MSSV: 24122038 \\
+    \end{tabular}
+\end{center}
+
+\section{Kiến thức căn bản phải nắm}
+
+\subsection{Các khái niệm căn bản}
+
+\begin{enumerate}
+    \item \textbf{Kiến trúc RISC-V và Các cấp đặc quyền (Privilege Levels):}
+    Bộ vi xử lý RISC-V hỗ trợ 3 mức đặc quyền phần cứng nhằm bảo vệ hệ thống:
+    \begin{itemize}
+        \item \textbf{User mode (U-mode):} Mức đặc quyền thấp nhất dành cho các chương trình người dùng (như \texttt{sh}, \texttt{cat}, \texttt{sysinfotest}). Ở chế độ này, CPU bị cấm truy cập trực tiếp các thanh ghi điều khiển phần cứng hoặc địa chỉ vật lý.
+        \item \textbf{Supervisor mode (S-mode):} Mức đặc quyền của Nhân hệ điều hành (xv6 Kernel). Kernel thực thi trong S-mode, có toàn quyền cấu hình bảng trang ảo, xử lý ngắt và quản lý tài nguyên hệ thống.
+        \item \textbf{Machine mode (M-mode):} Mức đặc quyền cao nhất của phần cứng. xv6 chỉ dùng M-mode trong giai đoạn khởi động sơ khởi tại \texttt{kernel/start.c} để cấu hình timer ngắt, sau đó chuyển vĩnh viễn về S-mode chạy nhân.
+    \end{itemize}
+
+    \item \textbf{Bộ nhớ ảo và Phân trang (Virtual Memory \& Sv39 Paging):}
+    xv6 trên kiến trúc RISC-V 64-bit sử dụng lược đồ phân trang Sv39:
+    \begin{itemize}
+        \item Địa chỉ ảo (Virtual Address - VA) dài 39 bit, được chia thành: 3 chỉ số bảng trang 9 bit (\texttt{VPN[2], VPN[1], VPN[0]}) và 12 bit khoảng lệch trang (\texttt{offset}, tương ứng kích thước mỗi trang $2^{12} = 4096$ bytes = 4 KB).
+        \item Mỗi tiến trình sở hữu một bảng phân trang riêng biệt (\texttt{p->pagetable}). Điều này tạo nên tính cô lập tuyệt đối: tiến trình này không thể đọc hay ghi vào bộ nhớ của tiến trình khác.
+        \item \textbf{Trang Trampoline:} Nằm ở địa chỉ ảo cao nhất (\texttt{MAXVA - PGSIZE}) được ánh xạ giống hệt nhau trong cả bảng trang của User và Kernel, dùng để lưu giữ mã chuyển đổi ngữ cảnh mà không bị lỗi trang khi đổi thanh ghi bảng trang \texttt{satp}.
+    \end{itemize}
+
+    \item \textbf{Quy trình gọi hàm hệ thống (System Call Flow):}
+    Khi chương trình người dùng gọi một system call (ví dụ: \texttt{trace()} hoặc \texttt{sysinfo()}):
+    \begin{enumerate}[label=\alph*)]
+        \item Mã người dùng nạp số hiệu system call vào thanh ghi \texttt{a7}, nạp các đối số vào \texttt{a0, a1, a2...}
+        \item Lệnh \texttt{ecall} được kích hoạt, phần cứng CPU nâng đặc quyền từ U-mode lên S-mode và nhảy vào địa chỉ trong thanh ghi \texttt{stvec} (chính là trang \texttt{trampoline}).
+        \item Hàm \texttt{uservec} trong \texttt{kernel/trampoline.S} lưu toàn bộ 32 thanh ghi của User vào cấu trúc \texttt{p->trapframe}.
+        \item Chuyển sang bảng trang của Kernel (\texttt{kernel\_pagetable}) và nạp con trỏ ngăn xếp nhân \texttt{sp = p->kstack + PGSIZE}.
+        \item Gọi hàm xử lý ngắt \texttt{usertrap()} trong \texttt{kernel/trap.c}. Nếu nguyên nhân là ngắt system call (\texttt{r\_scause() == 8}), nó gọi tiếp hàm \texttt{syscall()} trong \texttt{kernel/syscall.c}.
+        \item Hàm \texttt{syscall()} dùng số hiệu trong \texttt{p->trapframe->a7} làm chỉ số tra bảng con trỏ hàm \texttt{syscalls[]}, thực thi hàm tương ứng (ví dụ: \texttt{sys\_trace()} hoặc \texttt{sys\_sysinfo()}).
+        \item Kết quả trả về của hàm được ghi đè vào thanh ghi \texttt{p->trapframe->a0}.
+        \item Gọi \texttt{usertrapret()} và \texttt{userret} trong \texttt{trampoline.S} để phục hồi lại 32 thanh ghi từ \texttt{trapframe}, chạy lệnh \texttt{sret} quay về U-mode tiếp tục chương trình người dùng.
+    \end{enumerate}
+
+    \item \textbf{Cấu trúc điều khiển tiến trình (Process Control Block - PCB):}
+    Được biểu diễn bằng \texttt{struct proc} tại \texttt{kernel/proc.h}. Mỗi tiến trình có 6 trạng thái vòng đời (\texttt{enum procstate}):
+    \begin{itemize}
+        \item \texttt{UNUSED}: Slot trống trong mảng \texttt{proc[NPROC]}.
+        \item \texttt{USED}: Đang được cấp phát và khởi tạo bởi \texttt{allocproc()}.
+        \item \texttt{SLEEPING}: Đang ngủ chờ tài nguyên/sự kiện trên kênh \texttt{p->chan}.
+        \item \texttt{RUNNABLE}: Sẵn sàng thực thi, đang nằm trong hàng đợi chờ CPU.
+        \item \texttt{RUNNING}: Đang trực tiếp chiếm giữ CPU thực thi lệnh.
+        \item \texttt{ZOMBIE}: Đã gọi \texttt{exit()}, giải phóng bộ nhớ nhưng giữ lại mã thoát cho tiến trình cha gọi \texttt{wait()} thu dọn.
+    \end{itemize}
+
+    \item \textbf{Bộ lập lịch và Chuyển ngữ cảnh (Scheduler \& Context Switch):}
+    \begin{itemize}
+        \item \textbf{Lập lịch xoay vòng có trưng dụng (Preemptive Round-Robin):} Bộ đếm thời gian phần cứng phát sinh ngắt định kỳ (\textit{Timer Interrupt}). Hàm \texttt{usertrap()} bắt được ngắt này sẽ gọi \texttt{yield()} để nhường CPU.
+        \item \textbf{Hàm \texttt{yield()} \& \texttt{sched()}:} Chuyển trạng thái tiến trình thành \texttt{RUNNABLE}, kiểm tra an toàn khóa, rồi gọi hàm hợp ngữ \texttt{swtch(\&p->context, \&mycpu()->context)}.
+        \item \textbf{Hàm \texttt{scheduler()}:} Chạy vòng lặp vô tận trên từng CPU, tuần tự tìm tiến trình \texttt{RUNNABLE}, đổi thành \texttt{RUNNING}, tăng biến đếm lập lịch và gọi \texttt{swtch()} chuyển quyền điều khiển cho tiến trình đó.
+    \end{itemize}
+\end{enumerate}
+
+\subsection{Các câu hỏi thường gặp}
+
+\noindent\textbf{Câu 1: Phân biệt rõ sự khác nhau giữa \texttt{trapframe} và \texttt{context}?}
+\begin{itemize}
+    \item \textbf{\texttt{trapframe}} (\texttt{kernel/proc.h}): Dùng để chuyển đổi ranh giới giữa \textbf{User Space $\leftrightarrow$ Kernel Space}. Khi nhận lệnh \texttt{ecall} hoặc ngắt, toàn bộ 32 thanh ghi của chương trình người dùng được lưu vào đây để sau khi nhân xử lý xong có thể phục hồi nguyên vẹn trạng thái chạy của ứng dụng.
+    \item \textbf{\texttt{context}} (\texttt{kernel/proc.h}): Dùng để chuyển đổi luồng thực thi \textbf{Kernel Thread $\leftrightarrow$ Kernel Thread} giữa 2 tiến trình khác nhau trong nhân (thông qua hàm \texttt{swtch()}). Cấu trúc này chỉ cần lưu các thanh ghi \textit{callee-saved} (\texttt{ra, sp, s0 \dots s11}) theo quy ước gọi hàm của RISC-V.
+\end{itemize}
+
+\noindent\textbf{Câu 2: Tại sao trang Trampoline phải được map ở cùng một địa chỉ ảo trên cả bảng trang User và bảng trang Kernel?}
+\begin{itemize}
+    \item Khi CPU chuyển đổi bảng trang bằng cách ghi vào thanh ghi \texttt{satp}, nếu địa chỉ của đoạn code đang chạy bị thay đổi hoặc không tồn tại ở bảng trang mới, CPU sẽ lập tức gặp lỗi \textit{Page Fault Exception} và làm sập hệ thống (Kernel Panic).
+    \item Bằng cách map trang \texttt{Trampoline} tại cùng một địa chỉ ảo cao nhất (\texttt{MAXVA - PGSIZE}) trên cả hai bảng trang, con trỏ lệnh \texttt{pc} vẫn trỏ vào đúng lệnh kế tiếp trong quá trình chuyển đổi không gian địa chỉ.
+\end{itemize}
+
+\noindent\textbf{Câu 3: Khóa Spinlock là gì? Tại sao phải tắt ngắt khi tiến trình đang giữ Spinlock?}
+\begin{itemize}
+    \item Spinlock là cơ chế đồng bộ hóa mà luồng phải liên tục lặp ("quay vòng") kiểm tra khóa cho đến khi khóa mở.
+    \item Bắt buộc phải tắt ngắt (\texttt{push\_off()}) khi giữ spinlock vì nếu đang giữ spinlock trên CPU mà ngắt xảy ra, trình phục vụ ngắt trên chính CPU đó lại yêu cầu đúng spinlock này, CPU sẽ rơi vào tình trạng kẹt cứng vĩnh viễn (Deadlock).
+\end{itemize}
+
+\noindent\textbf{Câu 4: Ngăn xếp nhân (Kernel Stack) trong xv6 có kích thước bao nhiêu? Hậu quả gì xảy ra nếu khai báo mảng lớn cục bộ trong hàm kernel?}
+\begin{itemize}
+    \item Trong xv6, mỗi tiến trình chỉ được cấp phát đúng \textbf{1 trang nhớ vật lý = 4096 bytes (4 KB)} làm Kernel Stack (\texttt{kstack}). Ngay bên dưới trang này là một trang bảo vệ không được ánh xạ (\textit{Guard Page}).
+    \item Nếu khai báo biến cục bộ lớn (ví dụ mảng vài chục KB) trong hàm nhân, con trỏ ngăn xếp \texttt{sp} sẽ vượt quá 4 KB chạm vào Guard Page, gây ra Kernel Panic ngay lập tức. Vì vậy, các cấu trúc dữ liệu lớn bắt buộc phải khai báo tĩnh (\texttt{static}) ở vùng BSS hoặc cấp phát động.
+\end{itemize}
+
+\section{Project 0 - System call}
+
+\subsection{Cấu trúc mã nguồn}
+
+Mục tiêu của Project 0 là bổ sung system call \texttt{trace(int mask)} cho phép theo dõi và in log các system call được thực thi bởi tiến trình hiện tại và các tiến trình con của nó.
+
+\begin{center}
+\small
+\begin{tabular}{|L{3.6cm}|L{12.4cm}|}
+\hline
+\textbf{Tệp mã nguồn} & \textbf{Chi tiết chỉnh sửa và hiện thực} \\
+\hline
+\texttt{kernel/proc.h} & Khai báo trường \texttt{int trace\_mask;} bên trong \texttt{struct proc}. \\
+\hline
+\texttt{kernel/proc.c} & \textbf{(1)} Trong \texttt{allocproc()}: Khởi tạo \texttt{p->trace\_mask = 0;}\newline \textbf{(2)} Trong \texttt{fork()}: Sao chép mask sang tiến trình con: \texttt{np->trace\_mask = p->trace\_mask;}. \\
+\hline
+\texttt{kernel/syscall.h} & Định nghĩa số hiệu lời gọi hệ thống: \texttt{\#define SYS\_trace 22}. \\
+\hline
+\texttt{kernel/syscall.c} & \textbf{(1)} Khai báo prototype \texttt{extern uint64 sys\_trace(void);}\newline \textbf{(2)} Thêm vào mảng con trỏ hàm: \texttt{[SYS\_trace] sys\_trace,}\newline \textbf{(3)} Tạo mảng tên hàm: \texttt{static char *syscall\_names[] = \{ ... \};}\newline \textbf{(4)} Sửa hàm \texttt{syscall()}: Sau khi thực thi xong hàm nhân, kiểm tra \texttt{if((p->trace\_mask \& (1 << num)))}, nếu đúng thì in log ra console. \\
+\hline
+\texttt{kernel/sysproc.c} & Hiện thực hàm \texttt{sys\_trace(void)} lấy tham số mask từ User space thông qua \texttt{argint(0, \&p->trace\_mask)}. \\
+\hline
+\texttt{user/user.h} & Khai báo prototype cho chương trình người dùng: \texttt{int trace(int);}. \\
+\hline
+\texttt{user/usys.pl} & Thêm entry sinh mã hợp ngữ: \texttt{entry("trace");}. \\
+\hline
+\texttt{user/trace.c} & Xây dựng tiện ích dòng lệnh nhận tham số: \texttt{trace mask command [args...]}. \\
+\hline
+\texttt{Makefile} & Thêm \texttt{\$U/\_trace\textbackslash} vào danh sách \texttt{UPROGS}. \\
+\hline
+\end{tabular}
+\end{center}
+
+\noindent\textbf{Các câu lệnh thực thi và kiểm thử Project 0:}
+\begin{lstlisting}[style=terminal]
+# Biên dịch và khởi chạy xv6
+make qemu
+
+# Chạy thử nghiệm lệnh trace bên trong xv6:
+$ trace 32 grep hello README      # 32 = 1 << 5 (SYS_read), in log các lệnh read
+$ trace 2147483647 grep hello README # Bật toàn bộ các bit để trace mọi syscall
+
+# Thoát QEMU: Nhấn tổ hợp Ctrl-A rồi nhấn x
+
+# Chạy bộ chấm điểm tự động ngoài Terminal Linux:
+python3 grade-lab-syscall trace
+\end{lstlisting}
+
+\subsection{Nguyên lý hoạt động}
+
+\begin{enumerate}
+    \item \textbf{Cơ chế Bitmask (Mặt nạ nhị phân):}
+    Mỗi system call có một số hiệu nguyên từ 1 đến 22 (ví dụ \texttt{SYS\_fork = 1}, \texttt{SYS\_read = 5}). Người dùng truyền vào một số nguyên 32-bit \texttt{mask}. Bit thứ $k$ của mask biểu thị ta có muốn theo dõi syscall số $k$ hay không.
+    Điều kiện kiểm tra bitwise:
+    \begin{equation*}
+        \text{Trạng thái bật} = (\texttt{p->trace\_mask} \ \& \ (1 \ll \texttt{num})) \neq 0
+    \end{equation*}
+
+    \item \textbf{Cơ chế kế thừa qua \texttt{fork()}:}
+    Tiện ích dòng lệnh \texttt{trace mask command} hoạt động theo mô hình:
+    \begin{itemize}
+        \item Chương trình \texttt{trace} gọi \texttt{trace(atoi(argv[1]))} để nạp mask vào chính nó.
+        \item Sau đó gọi \texttt{exec(argv[2], \&argv[2])} để biến tiến trình hiện tại thành chương trình cần chạy. Lời gọi \texttt{exec()} nạp mã máy mới nhưng \textbf{giữ nguyên cấu trúc \texttt{struct proc}}, nên giá trị \texttt{trace\_mask} vẫn được bảo toàn.
+        \item Nếu chương trình đó tiếp tục tạo các tiến trình con bằng \texttt{fork()}, hàm \texttt{fork()} sao chép \texttt{np->trace\_mask = p->trace\_mask}, giúp vết theo dõi tự động lan truyền sang toàn bộ các tiến trình con cháu.
+    \end{itemize}
+
+    \item \textbf{Mã nguồn cài đặt cốt lõi trong \texttt{kernel/syscall.c}:}
+\begin{lstlisting}[style=customc]
+void syscall(void) {
+  int num;
+  struct proc *p = myproc();
+  num = p->trapframe->a7; // Lay so hieu syscall tu thanh ghi a7
+
+  if(num > 0 && num < NELEM(syscalls) && syscalls[num]) {
+    // Goi thuc thi ham xu ly syscall tuong ung
+    p->trapframe->a0 = syscalls[num]();
+
+    // Kiem tra bitmask de in log trace
+    if((p->trace_mask & (1 << num)) != 0) {
+      printf("%d: syscall %s -> %ld\n", 
+             p->pid, syscall_names[num], p->trapframe->a0);
+    }
+  } else {
+    printf("%d %s: unknown sys call %d\n", p->pid, p->name, num);
+    p->trapframe->a0 = -1;
+  }
+}
+\end{lstlisting}
+\end{enumerate}
+
+\subsection{Các câu hỏi thường gặp}
+
+\noindent\textbf{Câu 1: Tại sao việc in log trace lại được đặt ở CUỐI hàm \texttt{syscall()} mà không phải ở ĐẦU hàm?}
+\begin{itemize}
+    \item Đề bài yêu cầu in ra định dạng: \texttt{pid: syscall <name> -> <return\_value>}.
+    \item Tại thời điểm đầu hàm \texttt{syscall()}, syscall chưa được thực thi nên ta chưa thể biết giá trị trả về của nó. Do đó bắt buộc phải gọi \texttt{p->trapframe->a0 = syscalls[num]()} xong thì mới có kết quả trong \texttt{a0} để in ra.
+\end{itemize}
+
+\noindent\textbf{Câu 2: Tại sao \texttt{trace\_mask} được bảo toàn sau khi gọi \texttt{exec()} dù chương trình đã bị thay thế hoàn toàn?}
+\begin{itemize}
+    \item Lệnh \texttt{exec()} chỉ giải phóng và nạp lại không gian địa chỉ bộ nhớ User (\texttt{p->pagetable}) và nạp mã nhị phân mới từ đĩa.
+    \item Toàn bộ cấu trúc quản lý tiến trình \texttt{struct proc} trong Kernel (bao gồm \texttt{pid}, con trỏ cha con, danh sách file mở \texttt{ofile[]}, và trường \texttt{trace\_mask}) hoàn toàn được giữ nguyên vẹn.
+\end{itemize}
+
+\noindent\textbf{Câu 3: Nếu gọi \texttt{trace(0)}, chuyện gì xảy ra? Nếu truyền mask là một số âm (ví dụ \texttt{-1}), chuyện gì xảy ra?}
+\begin{itemize}
+    \item Nếu mask $= 0$: Mọi phép tính \texttt{0 \& (1 << num)} đều bằng 0, tính năng trace bị vô hiệu hóa hoàn toàn.
+    \item Nếu mask $= -1$: Trong biểu diễn bù 2, số $-1$ có toàn bộ 32 bit đều là $1$ (\texttt{0xFFFFFFFF}). Do đó mọi phép kiểm tra bit đều đúng, hệ thống sẽ trace tất cả các system call.
+\end{itemize}
+
+\section{Project 1 - File \& Process management}
+
+\subsection{Cấu trúc mã nguồn}
+
+Mục tiêu của Project 1 là hiện thực hóa system call \texttt{sysinfo(struct sysinfo *info)} để kết xuất trạng thái toàn diện của hệ điều hành (danh sách tệp đang mở, số tiến trình, số lần lập lịch, liên kết chéo).
+
+\begin{center}
+\small
+\begin{tabular}{|L{3.6cm}|L{12.4cm}|}
+\hline
+\textbf{Tệp mã nguồn} & \textbf{Chi tiết chỉnh sửa và hiện thực} \\
+\hline
+\texttt{kernel/sysinfo.h} & Định nghĩa 3 cấu trúc dữ liệu chính: \texttt{struct fileinfo}, \texttt{struct procinfo}, và \texttt{struct sysinfo}. \\
+\hline
+\texttt{kernel/proc.h} & Thêm trường \texttt{uint64 sched\_count;} vào \texttt{struct proc} để đếm số lần CPU cấp lượt thực thi. \\
+\hline
+\texttt{kernel/file.c} & \textbf{(1)} Cài đặt hàm \texttt{fileindex(f)}: Tính chỉ số $0 \dots 99$ bằng phép toán con trỏ: \texttt{f - ftable.file}.\newline \textbf{(2)} Cài đặt \texttt{get\_fileinfo(info)}: Chiếm giữ khóa \texttt{ftable.lock}, sao chép thông tin các tệp có \texttt{ref > 0}. \\
+\hline
+\texttt{kernel/proc.c} & \textbf{(1)} Khởi tạo \texttt{sched\_count = 0} trong \texttt{allocproc()} và \texttt{freeproc()}.\newline \textbf{(2)} Tăng biến đếm \texttt{p->sched\_count++} trong vòng lặp \texttt{scheduler()}.\newline \textbf{(3)} Cài đặt \texttt{collect\_sysinfo(uaddr)}: Sử dụng biến tĩnh \texttt{kinfo} tại phân vùng BSS, duyệt danh sách tiến trình, khóa \texttt{p->lock}, đọc \texttt{ppid} dưới khóa \texttt{wait\_lock}, ánh xạ khử trùng lặp PID vào \texttt{files[].pids[]}, và sao chép về User space qua \texttt{copyout()}. \\
+\hline
+\texttt{kernel/defs.h} & Khai báo nguyên mẫu các hàm: \texttt{fileindex()}, \texttt{get\_fileinfo()}, \texttt{collect\_sysinfo()}. \\
+\hline
+\texttt{kernel/syscall.h \& .c} & Định nghĩa \texttt{\#define SYS\_sysinfo 23}, đăng ký hàm \texttt{sys\_sysinfo} và ánh xạ chuỗi \texttt{"sysinfo"}. \\
+\hline
+\texttt{kernel/sysproc.c} & Hiện thực hàm \texttt{sys\_sysinfo(void)} đọc con trỏ bộ nhớ ảo user qua \texttt{argaddr(0, \&uaddr)} và chuyển giao cho \texttt{collect\_sysinfo(uaddr)}. \\
+\hline
+\texttt{user/user.h \& usys.pl} & Khai báo nguyên mẫu \texttt{int sysinfo(struct sysinfo *);} và entry stub sinh mã \texttt{ecall}. \\
+\hline
+\texttt{user/sysinfotest.c} & Xây dựng chương trình kiểm thử tự động gồm 6 nhóm kịch bản (20 bài test) đạt tỉ lệ đạt 100\%. \\
+\hline
+\texttt{Makefile} & Đăng ký \texttt{\$U/\_sysinfotest\textbackslash} vào danh sách \texttt{UPROGS}. \\
+\hline
+\end{tabular}
+\end{center}
+
+\noindent\textbf{Các câu lệnh thực thi, kiểm thử và chuẩn bị nộp bài:}
+\begin{lstlisting}[style=terminal]
+# Biên dịch và chạy bộ test sysinfotest trong xv6
+make qemu
+$ sysinfotest   # Chạy tự động 20/20 bài kiểm thử, kết thúc báo PASS
+
+# Kiểm thử hồi quy đảm bảo không làm hỏng tính năng Project 0:
+python3 grade-lab-syscall trace   # Đạt 6/6 test OK (100%)
+
+# Xuất file diff patch nộp bài (so sánh với mốc hoàn thành Project 0):
+git diff 80da1e8..b28dfd6 -- . ':!*.pdf' ':!*.tex' > 24122001_24122005_24122038.patch
+
+# Dọn sạch mã nguồn (xóa các file build .o, fs.img) trước khi nén:
+make clean
+\end{lstlisting}
+
+\subsection{Nguyên lý hoạt động}
+
+\begin{enumerate}
+    \item \textbf{Kiến trúc quản lý tập tin 2 cấp (Two-Level File Management):}
+    xv6 tách biệt việc định danh cục bộ của tiến trình với cấu trúc lưu trữ thực tế:
+    \begin{itemize}
+        \item \textbf{Cấp 1 (Cục bộ tiến trình):} Mảng con trỏ \texttt{struct file *ofile[NOFILE]} (16 phần tử). Chỉ số $0 \dots 15$ chính là File Descriptor (fd) mà User space sử dụng.
+        \item \textbf{Cấp 2 (Toàn cục hệ thống):} Mảng cấu trúc thực tế \texttt{struct file file[NFILE]} (100 phần tử) được bảo vệ bởi khóa \texttt{ftable.lock}. Nơi này chứa vị trí đọc/ghi hiện tại (\texttt{f->off}), số tham chiếu (\texttt{f->ref}), và con trỏ Inode đĩa (\texttt{f->ip}).
+    \end{itemize}
+
+    \item \textbf{So sánh bản chất giữa \texttt{open()}, \texttt{dup()} và \texttt{fork()}:}
+\begin{center}
+\small
+\begin{tabular}{|L{2.8cm}|L{4.2cm}|L{4.2cm}|L{4.2cm}|}
+\hline
+\textbf{Tiêu chí} & \textbf{\texttt{open()}} & \textbf{\texttt{dup()}} & \textbf{\texttt{fork()}} \\
+\hline
+\textbf{Slot \texttt{ftable}} & Cấp slot mới (\texttt{filealloc}) & Dùng lại slot \texttt{struct file} cũ & Dùng lại toàn bộ các slot cũ \\
+\hline
+\textbf{Bảng \texttt{ofile[]}} & Cấp 1 fd trống nhỏ nhất & Cấp 1 fd trống nhỏ nhất & Kế thừa toàn bộ bảng \texttt{ofile} \\
+\hline
+\textbf{Biến đếm \texttt{ref}} & Thiết lập \texttt{f->ref = 1} & Tăng \texttt{f->ref++} & Tăng \texttt{f->ref++} cho mỗi file mở \\
+\hline
+\textbf{Chia sẻ Offset} & Độc lập hoàn toàn & Dùng chung \texttt{f->off} & Cha và con dùng chung \texttt{f->off} \\
+\hline
+\textbf{Tập PID tham chiếu} & Duy nhất 1 PID gọi open & Duy nhất 1 PID (\texttt{ref} tăng nhưng \texttt{npids=1}) & 2 PID phân biệt (cả cha và con) \\
+\hline
+\end{tabular}
+\end{center}
+
+    \item \textbf{Mối liên kết chéo hai chiều (Cross-referencing) \& Khử trùng lặp PID:}
+    \begin{itemize}
+        \item Từ tiến trình $\rightarrow$ tệp: Duyệt \texttt{p->ofile[fd]}, lưu vị trí tương ứng trong bảng toàn cục vào mảng \texttt{procinfo.ftable\_idx[fd]}.
+        \item Từ tệp $\rightarrow$ tiến trình: Khi phát hiện tiến trình $P$ mở file $F$, kernel phải thêm $P$ vào danh sách \texttt{fileinfo.pids[]}.
+        \item \textbf{Thuật toán khử trùng lặp:} Nếu một tiến trình gọi \texttt{dup(fd)}, nó có 2 fd cùng trỏ vào 1 mục file. Nếu không kiểm tra, PID của nó sẽ bị thêm 2 lần vào danh sách \texttt{pids[]}. Hàm \texttt{collect\_sysinfo()} kiểm tra: nếu PID đã có trong danh sách thì bỏ qua, bảo đảm \texttt{npids} phản ánh chính xác số tiến trình độc lập.
+    \end{itemize}
+\end{enumerate}
+
+\subsection{Các câu hỏi thường gặp}
+
+\noindent\textbf{Câu 1: Tại sao KHÔNG ĐƯỢC khai báo \texttt{struct sysinfo info;} làm biến cục bộ trong hàm kernel?}
+\begin{itemize}
+    \item Cấu trúc \texttt{struct sysinfo} chứa mảng 100 file và 64 tiến trình (mỗi file lại chứa mảng 64 PID). Tổng kích thước lên đến xấp xỉ \textbf{36.7 KB}.
+    \item Trong khi đó, Kernel Stack của xv6 chỉ có đúng \textbf{4 KB (1 trang nhớ)}. Khai báo cục bộ trên stack sẽ làm tràn ngăn xếp ngay lập tức, đè nát các cấu trúc lân cận và gây Kernel Panic.
+    \item \textbf{Giải pháp:} Khai báo biến tĩnh \texttt{static struct sysinfo kinfo;} ở phạm vi file. Biến tĩnh được lưu ở phân vùng BSS của kernel (nằm ngoài stack) nên an toàn tuyệt đối.
+\end{itemize}
+
+\noindent\textbf{Câu 2: Tại sao phải dùng \texttt{copyout()} để truyền dữ liệu về User space mà không thể dùng \texttt{memcpy()}?}
+\begin{itemize}
+    \item Địa chỉ con trỏ mà chương trình người dùng truyền vào (ví dụ \texttt{\&info}) là \textbf{địa chỉ ảo trong bảng trang của User (\texttt{p->pagetable})}.
+    \item Khi CPU đang chạy trong Kernel, CPU dùng bảng trang của Kernel (\texttt{kernel\_pagetable}). Ở bảng trang này, địa chỉ ảo của User hoàn toàn không có ý nghĩa hoặc ánh xạ vào một vùng nhớ vật lý hoàn toàn khác.
+    \item Hàm \texttt{copyout()} làm nhiệm vụ tra cứu bảng trang người dùng theo từng mức trang, kiểm tra quyền ghi hợp lệ, tìm địa chỉ vật lý tương ứng và sao chép an toàn từng byte dữ liệu. Nếu địa chỉ người dùng cung cấp là địa chỉ rác hoặc NULL, \texttt{copyout()} trả về $-1$ giúp kernel không bị sập.
+\end{itemize}
+
+\noindent\textbf{Câu 3: Biến đếm \texttt{sched\_count} được đặt ở đâu và tăng khi nào? Vì sao không tăng ở \texttt{yield()}?}
+\begin{itemize}
+    \item \texttt{sched\_count} được lưu trong \texttt{struct proc} và được tăng tại vòng lặp của hàm \texttt{scheduler()} trong \texttt{kernel/proc.c}:
+    \begin{lstlisting}[style=customc]
+    p->state = RUNNING;
+    p->sched_count++; // Tang so lan duoc CPU chon thuc thi
+    c->proc = p;
+    swtch(&c->context, &p->context);
+    \end{lstlisting}
+    \item Không tăng ở \texttt{yield()} vì \texttt{yield()} chỉ là hàm nhường CPU khi hết time-slice. Một tiến trình có thể bị đánh thức từ trạng thái \texttt{SLEEPING} sang \texttt{RUNNABLE} rồi được chọn chạy mà không qua \texttt{yield()}. Tăng tại \texttt{scheduler()} là chuẩn xác nhất vì đây là nơi duy nhất CPU trao quyền thực thi cho tiến trình.
+\end{itemize}
+
+\noindent\textbf{Câu 4: Thứ tự chiếm giữ các khóa (Lock Ordering) trong \texttt{collect\_sysinfo()} như thế nào để tránh Deadlock?}
+\begin{itemize}
+    \item Hệ thống tuân thủ nghiêm ngặt nguyên tắc: Thu thập thông tin file trước dưới khóa \texttt{ftable.lock}, sau đó \textbf{giải phóng} \texttt{ftable.lock}.
+    \item Khi duyệt danh sách tiến trình, tuần tự chiếm khóa \texttt{acquire(\&p->lock)} của từng tiến trình riêng lẻ để đọc thông tin và mảng \texttt{ofile[]}, giải phóng ngay trước khi duyệt sang tiến trình kế tiếp.
+    \item Khi đọc thông tin tiến trình cha (\texttt{p->parent->pid}), chiếm giữ khóa \texttt{wait\_lock} để đảm bảo tiến trình cha không bị hủy đồng thời. Không bao giờ chiếm giữ đồng thời nhiều khóa tiến trình để tránh xung đột vòng khóa (Deadlock).
+\end{itemize}
+
+\noindent\textbf{Câu 5: Khi hai tiến trình cùng gọi \texttt{open()} vào cùng một file trên đĩa, chúng dùng chung hay dùng riêng \texttt{struct file} trong \texttt{ftable}?}
+\begin{itemize}
+    \item Chúng dùng \textbf{hai mục \texttt{struct file} riêng biệt} trong \texttt{ftable.file[]}.
+    \item Mỗi lần gọi \texttt{open()}, kernel gọi \texttt{filealloc()} để tìm một slot trống mới. Hai tiến trình này sẽ có 2 con trỏ vị trí đọc/ghi \texttt{f->off} hoàn toàn độc lập với nhau (tiến trình này đọc không làm thay đổi vị trí đọc của tiến trình kia), mặc dù cả hai cùng trỏ tới một Inode vật lý trên đĩa.
+    \item Ngược lại, chỉ khi dùng \texttt{dup()} hoặc \texttt{fork()}, các tiến trình mới dùng chung một mục \texttt{struct file} và chia sẻ chung con trỏ \texttt{f->off}.
+\end{itemize}
+
+\end{document}
