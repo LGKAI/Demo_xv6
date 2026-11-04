@@ -34,8 +34,12 @@ int             fileread(struct file*, uint64, int n);
 int             filestat(struct file*, uint64 addr);
 int             filewrite(struct file*, uint64, int n);
 struct sysinfo;
-int             fileindex(struct file*);
-void            get_fileinfo(struct sysinfo*);
+void            fileinitinfo(struct file*, int, int, int);
+int             fdalloc(struct file*);
+int             fddup(struct file*);
+void            fdclose(int);
+void            fileinherit(struct proc*, struct proc*);
+void            get_fileinfo(struct sysinfo*, struct proc*);
 
 // fs.c
 void            fsinit(int);

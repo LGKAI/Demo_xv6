@@ -3,6 +3,7 @@
 #include "memlayout.h"
 #include "riscv.h"
 #include "spinlock.h"
+#include "sleeplock.h"
 #include "proc.h"
 #include "sysinfo.h"
 #include "defs.h"
@@ -26,6 +27,11 @@ extern char trampoline[]; // trampoline.S
 // memory model when using p->parent.
 // must be acquired before any p->lock.
 struct spinlock wait_lock;
+
+// This buffer is too large for the kernel stack. Serialize its users with
+// a sleeping lock so a caller waiting for sysinfo does not spin.
+static struct sysinfo kinfo;
+static struct sleeplock sysinfo_lock;
 
 // Allocate a page for each process's kernel stack.
 // Map it high in memory, followed by an invalid
@@ -52,6 +58,7 @@ procinit(void)
   
   initlock(&pid_lock, "nextpid");
   initlock(&wait_lock, "wait_lock");
+  initsleeplock(&sysinfo_lock, "sysinfo");
   for(p = proc; p < &proc[NPROC]; p++) {
       initlock(&p->lock, "proc");
       p->state = UNUSED;
@@ -283,7 +290,7 @@ growproc(int n)
 int
 fork(void)
 {
-  int i, pid;
+  int pid;
   struct proc *np;
   struct proc *p = myproc();
 
@@ -307,9 +314,7 @@ fork(void)
   np->trapframe->a0 = 0;
 
   // increment reference counts on open file descriptors.
-  for(i = 0; i < NOFILE; i++)
-    if(p->ofile[i])
-      np->ofile[i] = filedup(p->ofile[i]);
+  fileinherit(p, np);
   np->cwd = idup(p->cwd);
   np->trace_mask = p->trace_mask;
 
@@ -358,11 +363,8 @@ exit(int status)
 
   // Close all open files.
   for(int fd = 0; fd < NOFILE; fd++){
-    if(p->ofile[fd]){
-      struct file *f = p->ofile[fd];
-      fileclose(f);
-      p->ofile[fd] = 0;
-    }
+    if(p->ofile[fd])
+      fdclose(fd);
   }
 
   begin_op();
@@ -700,65 +702,40 @@ procdump(void)
   }
 }
 
-static struct sysinfo kinfo;
-
+// Lock order: sysinfo_lock -> wait_lock -> proc[0..NPROC-1].lock
+// -> ftable.lock (inside get_fileinfo). Never sleep or copy to user while
+// holding the process/file spinlocks. File-table writers never take proc locks.
 int
 collect_sysinfo(uint64 uaddr)
 {
-  memset(&kinfo, 0, sizeof(kinfo));
-
-  get_fileinfo(&kinfo);
-
-  int pcount = 0;
-  for(int i = 0; i < NPROC; i++) {
-    struct proc *p = &proc[i];
-    acquire(&p->lock);
-    if(p->state != UNUSED) {
-      struct procinfo *pi = &kinfo.procs[pcount];
-      pi->pid = p->pid;
-      pi->state = p->state;
-      if(p->parent) {
-        pi->ppid = p->parent->pid;
-      } else {
-        pi->ppid = 0;
-      }
-      pi->sched_count = p->sched_count;
-
-      int open_fcount = 0;
-      for(int fd = 0; fd < NOFILE; fd++) {
-        if(p->ofile[fd] != 0) {
-          int fidx = fileindex(p->ofile[fd]);
-          pi->fds[open_fcount] = fd;
-          pi->ftable_idx[open_fcount] = fidx;
-          open_fcount++;
-
-          for(int k = 0; k < kinfo.nopenfiles; k++) {
-            if(kinfo.files[k].ftable_idx == fidx) {
-              int already = 0;
-              for(int m = 0; m < kinfo.files[k].npids; m++) {
-                if(kinfo.files[k].pids[m] == p->pid) {
-                  already = 1;
-                  break;
-                }
-              }
-              if(!already && kinfo.files[k].npids < NPROC) {
-                kinfo.files[k].pids[kinfo.files[k].npids++] = p->pid;
-              }
-              break;
-            }
-          }
-        }
-      }
-      pi->nfiles = open_fcount;
-      pcount++;
-    }
-    release(&p->lock);
-  }
-  kinfo.nprocs = pcount;
-
-  struct proc *curproc = myproc();
-  if(copyout(curproc->pagetable, uaddr, (char *)&kinfo, sizeof(kinfo)) < 0)
+  if(uaddr == 0)
     return -1;
 
-  return 0;
+  acquiresleep(&sysinfo_lock);
+  memset(&kinfo, 0, sizeof(kinfo));
+  acquire(&wait_lock);
+  for(int i = 0; i < NPROC; i++)
+    acquire(&proc[i].lock);
+
+  for(int i = 0; i < NPROC; i++) {
+    struct proc *p = &proc[i];
+    if(p->state == UNUSED)
+      continue;
+    struct procinfo *pi = &kinfo.procs[kinfo.nprocs++];
+    pi->pid = p->pid;
+    pi->state = p->state;
+    pi->ppid = p->parent ? p->parent->pid : 0;
+    pi->sched_count = p->sched_count;
+  }
+  // Copies file metadata AND all ofile[] mappings under one ftable lock.
+  get_fileinfo(&kinfo, proc);
+
+  for(int i = NPROC - 1; i >= 0; i--)
+    release(&proc[i].lock);
+  release(&wait_lock);
+
+  int ret = copyout(myproc()->pagetable, uaddr, (char *)&kinfo,
+                    sizeof(kinfo));
+  releasesleep(&sysinfo_lock);
+  return ret < 0 ? -1 : 0;
 }

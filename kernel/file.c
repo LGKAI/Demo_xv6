@@ -36,6 +36,8 @@ filealloc(void)
   for(f = ftable.file; f < ftable.file + NFILE; f++){
     if(f->ref == 0){
       f->ref = 1;
+      f->type = FD_NONE;
+      f->readable = f->writable = 0;
       release(&ftable.lock);
       return f;
     }
@@ -56,31 +58,123 @@ filedup(struct file *f)
   return f;
 }
 
+// Drop one reference while holding ftable.lock. Destruction can sleep, so
+// save the final object and clean it up only AFTER releasing the spinlock.
+static int
+filedrop(struct file *f, struct file *last)
+{
+  if(f->ref < 1)
+    panic("fileclose");
+  if(--f->ref > 0)
+    return 0;
+  *last = *f;
+  f->type = FD_NONE;
+  f->readable = f->writable = 0;
+  return 1;
+}
+
+static void
+filecleanup(struct file *f)
+{
+  if(f->type == FD_PIPE){
+    pipeclose(f->pipe, f->writable);
+  } else if(f->type == FD_INODE || f->type == FD_DEVICE){
+    begin_op();
+    iput(f->ip);
+    end_op();
+  }
+}
+
 // Close file f.  (Decrement ref count, close when reaches 0.)
 void
 fileclose(struct file *f)
 {
-  struct file ff;
-
+  struct file last;
   acquire(&ftable.lock);
-  if(f->ref < 1)
-    panic("fileclose");
-  if(--f->ref > 0){
-    release(&ftable.lock);
-    return;
-  }
-  ff = *f;
-  f->ref = 0;
-  f->type = FD_NONE;
+  int final = filedrop(f, &last);
   release(&ftable.lock);
+  if(final)
+    filecleanup(&last);
+}
 
-  if(ff.type == FD_PIPE){
-    pipeclose(ff.pipe, ff.writable);
-  } else if(ff.type == FD_INODE || ff.type == FD_DEVICE){
-    begin_op();
-    iput(ff.ip);
-    end_op();
+// Publish the metadata sysinfo reads under the same lock used by its reader.
+// The caller sets ip/pipe/offset before publishing the file in ofile[].
+void
+fileinitinfo(struct file *f, int type, int readable, int writable)
+{
+  acquire(&ftable.lock);
+  f->type = type;
+  f->readable = readable;
+  f->writable = writable;
+  release(&ftable.lock);
+}
+
+// Install an existing reference; caller owns it again if no fd is available.
+// Every write to ofile[] is protected by ftable.lock.
+int
+fdalloc(struct file *f)
+{
+  struct proc *p = myproc();
+  acquire(&ftable.lock);
+  for(int fd = 0; fd < NOFILE; fd++){
+    if(p->ofile[fd] == 0){
+      p->ofile[fd] = f;
+      release(&ftable.lock);
+      return fd;
+    }
   }
+  release(&ftable.lock);
+  return -1;
+}
+
+// Duplicate f into a new fd: ref++ and ofile[] update happen atomically.
+int
+fddup(struct file *f)
+{
+  struct proc *p = myproc();
+  acquire(&ftable.lock);
+  for(int fd = 0; fd < NOFILE; fd++){
+    if(p->ofile[fd] == 0){
+      f->ref++;
+      p->ofile[fd] = f;
+      release(&ftable.lock);
+      return fd;
+    }
+  }
+  release(&ftable.lock);
+  return -1;
+}
+
+// Remove fd from the current process and drop its reference.
+void
+fdclose(int fd)
+{
+  struct proc *p = myproc();
+  struct file last;
+  acquire(&ftable.lock);
+  struct file *f = p->ofile[fd];
+  if(f == 0)
+    panic("fdclose");
+  p->ofile[fd] = 0;
+  int final = filedrop(f, &last);
+  release(&ftable.lock);
+  if(final)
+    filecleanup(&last);
+}
+
+// fork(): copy all open fds of parent into child under ftable.lock.
+void
+fileinherit(struct proc *parent, struct proc *child)
+{
+  acquire(&ftable.lock);
+  for(int fd = 0; fd < NOFILE; fd++){
+    struct file *f = parent->ofile[fd];
+    if(f){
+      f->ref++;
+      child->ofile[fd] = f;
+    }
+  }
+  release(&ftable.lock);
 }
 
 // Get metadata about file f.
@@ -182,31 +276,52 @@ filewrite(struct file *f, uint64 addr, int n)
 }
 
 
-int
-fileindex(struct file *f)
-{
-  if(f < ftable.file || f >= ftable.file + NFILE)
-    return -1;
-  return f - ftable.file;
-}
-
+// Caller holds wait_lock and every proc lock, in array order. ftable.lock
+// also protects every write to ofile[], so metadata and fd/PID mappings
+// below describe the same instant.
 void
-get_fileinfo(struct sysinfo *info)
+get_fileinfo(struct sysinfo *info, struct proc *table)
 {
+  int positions[NFILE];
+  for(int i = 0; i < NFILE; i++)
+    positions[i] = -1;
+
   acquire(&ftable.lock);
-  int count = 0;
-  for(int i = 0; i < NFILE; i++) {
+  for(int i = 0; i < NFILE; i++){
     struct file *f = &ftable.file[i];
-    if(f->ref > 0) {
-      info->files[count].ftable_idx = i;
-      info->files[count].type = f->type;
-      info->files[count].readable = f->readable;
-      info->files[count].writable = f->writable;
-      info->files[count].ref = f->ref;
-      info->files[count].npids = 0;
-      count++;
+    if(f->ref == 0)
+      continue;
+    positions[i] = info->nopenfiles;
+    struct fileinfo *fi = &info->files[info->nopenfiles++];
+    fi->ftable_idx = i;
+    fi->type = f->type;
+    fi->readable = f->readable;
+    fi->writable = f->writable;
+    fi->ref = f->ref;
+  }
+
+  int n = 0;
+  for(int i = 0; i < NPROC; i++){
+    struct proc *p = &table[i];
+    if(p->state == UNUSED)
+      continue;
+    struct procinfo *pi = &info->procs[n++];
+    for(int fd = 0; fd < NOFILE; fd++){
+      struct file *f = p->ofile[fd];
+      if(f == 0)
+        continue;
+      int idx = f - ftable.file;
+      int pos = positions[idx];
+      if(pos < 0)
+        panic("sysinfo file");
+      pi->fds[pi->nfiles] = fd;
+      pi->ftable_idx[pi->nfiles++] = idx;
+      struct fileinfo *fi = &info->files[pos];
+      // Processes are visited once; duplicate fds of this process append
+      // no second PID. Earlier processes always have different PIDs.
+      if(fi->npids == 0 || fi->pids[fi->npids - 1] != p->pid)
+        fi->pids[fi->npids++] = p->pid;
     }
   }
-  info->nopenfiles = count;
   release(&ftable.lock);
 }
