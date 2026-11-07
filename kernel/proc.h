@@ -106,5 +106,6 @@ struct proc {
   char name[16];               // Process name (debugging)
   int trace_mask;              // Trace mask
   uint64 sched_count;          // Number of scheduling events
+  int vmprint_flag;            // Print page table on next exec
 };
 

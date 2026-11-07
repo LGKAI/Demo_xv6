@@ -50,6 +50,7 @@ find_file(struct sysinfo *info, int ftable_idx)
 static void
 check_snapshot(struct sysinfo *info)
 {
+  ASSERT(info->freemem > 0 && (info->freemem % PGSIZE) == 0, "freemem invalid");
   ASSERT(info->nprocs >= 1 && info->nprocs <= NPROC, "nprocs out of range");
   ASSERT(info->nopenfiles >= 1 && info->nopenfiles <= NFILE, "nopenfiles out of range");
   for(int p = 0; p < info->nprocs; p++){
@@ -108,7 +109,7 @@ file_for_fd(struct sysinfo *info, int fd)
 static void
 dump_snapshot(struct sysinfo *info)
 {
-  printf("  SNAPSHOT files=%d procs=%d\n", info->nopenfiles, info->nprocs);
+  printf("  SNAPSHOT freemem=%ld files=%d procs=%d\n", info->freemem, info->nopenfiles, info->nprocs);
   for(int k = 0; k < info->nopenfiles; k++){
     struct fileinfo *f = &info->files[k];
     printf("    file[%d] type=%d mode=%d/%d ref=%d pids:",
@@ -868,6 +869,29 @@ test27_reparent(void)
   printf("  [PASS] Test 27 thanh cong.\n");
 }
 
+void
+test28_freemem(void)
+{
+  printf("[TEST 28] Kiem tra freemem trong sysinfo (Project 2)...\n");
+  ASSERT(sysinfo(&ginfo) == 0, "baseline freemem");
+  uint64 base_free = ginfo.freemem;
+  ASSERT(base_free > 0 && (base_free % PGSIZE) == 0, "freemem page aligned");
+
+  int npages = 8;
+  char *mem = sbrk(npages * PGSIZE);
+  ASSERT(mem != (char *)-1, "sbrk allocate 8 pages");
+  ASSERT(sysinfo(&ginfo) == 0, "sysinfo after sbrk(+)");
+  ASSERT(ginfo.freemem == base_free - (uint64)npages * PGSIZE, "freemem must decrease by 8 pages");
+
+  ASSERT(sbrk(-npages * PGSIZE) != (char *)-1, "sbrk deallocate 8 pages");
+  ASSERT(sysinfo(&ginfo) == 0, "sysinfo after sbrk(-)");
+  ASSERT(ginfo.freemem == base_free, "freemem must return to base_free");
+
+  printf("  [INFO] Bo nho vat ly con trong: %ld bytes (%ld trang).\n",
+         ginfo.freemem, ginfo.freemem / PGSIZE);
+  printf("  [PASS] Test 28 thanh cong.\n");
+}
+
 // ==========================================
 // HAM MAIN
 // ==========================================
@@ -876,7 +900,7 @@ int
 main(int argc, char *argv[])
 {
   printf("\n======================================================================\n");
-  printf("     CHUONG TRINH KIEM THU TOAN DIEN SYSTEM CALL SYSINFO (PROJECT 1)  \n");
+  printf("     CHUONG TRINH KIEM THU TOAN DIEN SYSTEM CALL SYSINFO (PROJECT 1&2)\n");
   printf("======================================================================\n\n");
 
   test1_basic_call();
@@ -911,9 +935,10 @@ main(int argc, char *argv[])
   test25_invalid_buffer_recovery();
   test26_pipe_failure_cleanup();
   test27_reparent();
+  test28_freemem();
 
   printf("\n======================================================================\n");
-  printf("  [KET QUA] XUAT SAC! TOAN BO 27/27 TEST CASES DEU DAT TRANG THAI PASS \n");
+  printf("  [KET QUA] XUAT SAC! TOAN BO 28/28 TEST CASES DEU DAT TRANG THAI PASS \n");
   printf("======================================================================\n\n");
   exit(0);
 }

@@ -91,3 +91,19 @@ kalloc(void)
   return (void*)r;
 }
 
+// Return the number of bytes of free physical memory.
+uint64
+freemem(void)
+{
+  struct run *r;
+  uint64 n = 0;
+
+  acquire(&kmem.lock);
+  for(r = kmem.freelist; r; r = r->next)
+    n += PGSIZE;
+  release(&kmem.lock);
+
+  return n;
+}
+
+

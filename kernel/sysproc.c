@@ -108,3 +108,50 @@ sys_sysinfo(void)
   argaddr(0, &uaddr);
   return collect_sysinfo(uaddr);
 }
+
+uint64
+sys_pgaccess(void)
+{
+  uint64 base;
+  int len;
+  uint64 mask;
+  uint64 abits = 0;
+  struct proc *p = myproc();
+
+  argaddr(0, &base);
+  argint(1, &len);
+  argaddr(2, &mask);
+
+  if(len < 0 || len > 64 || mask == 0)
+    return -1;
+  if(base >= MAXVA || base + (uint64)len * PGSIZE < base || base + (uint64)len * PGSIZE > MAXVA)
+    return -1;
+
+  int flushed = 0;
+  for(int i = 0; i < len; i++){
+    uint64 va = base + (uint64)i * PGSIZE;
+    pte_t *pte = walk(p->pagetable, va, 0);
+    if(pte != 0 && (*pte & PTE_V) && (*pte & PTE_U) && (*pte & PTE_A)){
+      abits |= (1ULL << i);
+    }
+  }
+
+  uint64 outsz = (len > 32) ? sizeof(uint64) : sizeof(uint32);
+  if(copyout(p->pagetable, mask, (char *)&abits, outsz) < 0)
+    return -1;
+
+  for(int i = 0; i < len; i++){
+    if(abits & (1ULL << i)){
+      uint64 va = base + (uint64)i * PGSIZE;
+      pte_t *pte = walk(p->pagetable, va, 0);
+      if(pte != 0){
+        *pte &= ~PTE_A;
+        flushed = 1;
+      }
+    }
+  }
+  if(flushed)
+    sfence_vma();
+
+  return 0;
+}

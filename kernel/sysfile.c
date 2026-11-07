@@ -453,7 +453,15 @@ sys_exec(void)
  bad:
   for(i = 0; i < NELEM(argv) && argv[i] != 0; i++)
     kfree(argv[i]);
+  myproc()->vmprint_flag = 0;
   return -1;
+}
+
+uint64
+sys_exec_vmprint(void)
+{
+  myproc()->vmprint_flag = 1;
+  return sys_exec();
 }
 
 uint64

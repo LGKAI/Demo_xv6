@@ -32,6 +32,7 @@ struct procinfo {
 };
 
 struct sysinfo {
+  uint64 freemem;               // Tong so byte bo nho vat ly con trong
   int nopenfiles;               // Tong so file dang mo tren toan he thong
   struct fileinfo files[NFILE]; // Danh sach chi tiet cac file dang mo
   int nprocs;                   // Tong so tien trinh co state != UNUSED

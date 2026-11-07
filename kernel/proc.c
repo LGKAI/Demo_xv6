@@ -155,6 +155,7 @@ found:
   p->context.sp = p->kstack + PGSIZE;
   p->trace_mask = 0;
   p->sched_count = 0;
+  p->vmprint_flag = 0;
 
   return p;
 }
@@ -179,6 +180,7 @@ freeproc(struct proc *p)
   p->killed = 0;
   p->xstate = 0;
   p->sched_count = 0;
+  p->vmprint_flag = 0;
   p->state = UNUSED;
 }
 
@@ -733,6 +735,8 @@ collect_sysinfo(uint64 uaddr)
   for(int i = NPROC - 1; i >= 0; i--)
     release(&proc[i].lock);
   release(&wait_lock);
+
+  kinfo.freemem = freemem();
 
   int ret = copyout(myproc()->pagetable, uaddr, (char *)&kinfo,
                     sizeof(kinfo));

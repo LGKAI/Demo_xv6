@@ -197,6 +197,8 @@ UPROGS=\
 	$U/_zombie\
 	$U/_trace\
 	$U/_sysinfotest\
+	$U/_pgtbltest\
+	$U/_vmprint\
 
 
 
